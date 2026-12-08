@@ -24,6 +24,7 @@
     FIELD-SYMBOLS <fs_wt_target> TYPE any.
 
     DATA lv_ANSAL TYPE string.
+    DATA lv_annualize TYPE abap_bool.
     DATA lv_bsgrd TYPE string.
 
     APPEND '1745' TO lt_required_lgart.
@@ -84,18 +85,22 @@
 
 
     LOOP AT lt_p0008 ASSIGNING <fs_p0008>.
+      lv_annualize = abap_false.
       IF <fs_p0008>-trfar <> '11' AND <fs_p0008>-lga01 = '9993'.
         <fs_p0008>-lga01 = '1003'.
         <fs_p0008>-ansal = <fs_p0008>-bet01.
         <fs_p0008>-cpind = 'S'.
         <fs_p0008>-waers = 'CADHR'.
-        <fs_p0008>-bet01 = <fs_p0008>-bet01 / c_annualizationpayfreq.
+        "BETnn only holds 2 decimals: divide after the CADHR *100 below, or decimals 3-4 are lost
+        lv_annualize = abap_true.
 
         "clear <fs_p0008>-bet01.
 
       ELSEIF <fs_p0008>-trfar = '11'.
         CLEAR <fs_p0008>-trfst.
         <fs_p0008>-cpind = 'T'.
+        "Pensioner currency is CAD; employee-side CADHR must not carry over
+        <fs_p0008>-waers = 'CAD'.
 
         "TRFAR 11 / TRFGB 05: drop wage types 9993, 1003, 1001, shift the rest up so LGA01 is not left empty
         IF <fs_p0008>-trfgb = '05'.
@@ -157,8 +162,18 @@
         ENDLOOP.
       ENDIF.
 
+      "CADHR has 4 decimals: scale every BETnn, not just BET01
       IF <fs_p0008>-waers = 'CADHR'.
-        <fs_p0008>-bet01 = <fs_p0008>-bet01 * 100.
+        DO 40 TIMES.
+          lv_slot = sy-index.
+          lv_betrg_field = |BET{ lv_slot }|.
+          ASSIGN COMPONENT lv_betrg_field OF STRUCTURE <fs_p0008> TO <fs_betrg>.
+          CHECK sy-subrc = 0.
+          <fs_betrg> = <fs_betrg> * 100.
+        ENDDO.
+        IF lv_annualize = abap_true.
+          <fs_p0008>-bet01 = <fs_p0008>-bet01 / c_annualizationpayfreq.
+        ENDIF.
       ENDIF.
     ENDLOOP.
 
